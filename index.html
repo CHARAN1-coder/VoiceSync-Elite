@@ -1,0 +1,116 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VoiceSync Elite</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+    <style>
+        .word { display: inline-block; padding: 0 2px; transition: all 0.2s; }
+        .active-word { background-color: #fde047; border-radius: 4px; font-weight: bold; }
+    </style>
+</head>
+<body class="bg-slate-50 p-4 md:p-10">
+
+    <div class="max-w-2xl mx-auto bg-white p-8 rounded-3xl shadow-2xl border border-slate-100">
+        <h1 class="text-3xl font-extrabold text-slate-800 mb-6 text-center">VoiceSync Elite</h1>
+        
+        <div class="space-y-4 mb-6">
+            <input type="file" id="pdf-upload" accept="application/pdf" class="w-full text-sm file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+            <textarea id="text-input" class="w-full h-32 p-4 border rounded-2xl focus:ring-2 focus:ring-blue-200 outline-none" placeholder="Paste text or upload PDF..."></textarea>
+        </div>
+        
+        <div class="grid grid-cols-2 gap-4 mb-6">
+            <select id="voice-select" class="p-3 border rounded-xl bg-slate-50 text-sm"></select>
+            <input type="range" id="speed-input" min="0.5" max="2" step="0.1" value="1" class="w-full">
+        </div>
+
+        <div class="flex gap-4">
+            <button id="speak-btn" class="flex-[2] bg-blue-600 text-white font-bold py-4 rounded-xl">Read Aloud</button>
+            <button id="record-btn" class="flex-1 bg-green-600 text-white font-bold py-4 rounded-xl text-sm">Record & Download</button>
+        </div>
+
+        <div id="output" class="mt-8 p-6 bg-slate-50 rounded-2xl min-h-[150px] leading-relaxed text-slate-700"></div>
+    </div>
+
+    <script>
+        const pdfjsLib = window['pdfjs-dist/build/pdf'];
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+        
+        const synth = window.speechSynthesis;
+        const output = document.getElementById('output');
+        let mediaRecorder;
+        let audioChunks = [];
+
+        // PDF Processing
+        document.getElementById('pdf-upload').onchange = async (e) => {
+            const file = e.target.files[0];
+            const reader = new FileReader();
+            reader.onload = async () => {
+                const pdf = await pdfjsLib.getDocument({data: reader.result}).promise;
+                let text = "";
+                for(let i=1; i<=pdf.numPages; i++) {
+                    const page = await pdf.getPage(i);
+                    const content = await page.getTextContent();
+                    text += content.items.map(it => it.str).join(" ") + "\n";
+                }
+                document.getElementById('text-input').value = text;
+            };
+            reader.readAsArrayBuffer(file);
+        };
+
+        // Voice Setup
+        function loadVoices() {
+            document.getElementById('voice-select').innerHTML = synth.getVoices().map((v, i) => `<option value="${i}">${v.name}</option>`).join('');
+        }
+        synth.onvoiceschanged = loadVoices;
+        loadVoices();
+
+        // Speak & Highlight
+        document.getElementById('speak-btn').onclick = () => {
+            synth.cancel();
+            const text = document.getElementById('text-input').value;
+            const words = text.split(/\s+/);
+            output.innerHTML = words.map(w => `<span class="word">${w}</span>`).join(' ');
+            
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.voice = synth.getVoices()[document.getElementById('voice-select').value];
+            utterance.rate = document.getElementById('speed-input').value;
+            
+            const spans = output.querySelectorAll('.word');
+            let idx = 0;
+            utterance.onboundary = (e) => {
+                if (e.name === 'word' && idx < spans.length) {
+                    spans.forEach(s => s.classList.remove('active-word'));
+                    spans[idx].classList.add('active-word');
+                    idx++;
+                }
+            };
+            synth.speak(utterance);
+        };
+
+        // Recording
+        document.getElementById('record-btn').onclick = async () => {
+            const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true });
+            mediaRecorder = new MediaRecorder(stream);
+            audioChunks = [];
+            mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+            mediaRecorder.onstop = () => {
+                const blob = new Blob(audioChunks, { type: 'audio/webm' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = 'voice-recording.webm';
+                a.click();
+            };
+            mediaRecorder.start();
+            document.getElementById('speak-btn').click();
+            setTimeout(() => mediaRecorder.stop(), 5000); // Stop after 5s or add manual control
+        };
+    </script>
+</body>
+</html>
+
+```
+  
